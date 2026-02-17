@@ -9,7 +9,7 @@ def _on_request(request: Request) -> None:
         return
 
     try:
-        body = request.post_data_json()
+        body = request.post_data_json
         tweet_id = body["variables"]["tweet_id"]
         log_info(f"[LIKE] tweet_id={tweet_id}")
     except Exception as e:
