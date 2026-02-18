@@ -6,14 +6,15 @@ from parsing.api_client import add_post
 from utils.logger import log_info, log_error, log_exception
 
 FAVORITE_TWEET_URL = "https://x.com/i/api/graphql/lI07N6Otwv1PhnEgXILM7A/FavoriteTweet"
+CREATE_RETWEET_URL = "https://x.com/i/api/graphql/LFho5rIi4xcKO90p9jwG7A/CreateRetweet"
 
 
-def _create_handler(config: dict):
+def _create_handler(config: dict, target_url: str, is_priority: bool):
     server_url = config["server_url"]
     api_key = config["server_api_key"]
 
     async def _on_request(request: Request) -> None:
-        if request.url != FAVORITE_TWEET_URL:
+        if request.url != target_url:
             return
 
         try:
@@ -27,7 +28,7 @@ def _create_handler(config: dict):
                 f'div[data-testid="cellInnerDiv"]:has(a[href*="/status/{tweet_id}"])'
             )
             if cell is None:
-                log_error(f"[LIKE] Не найден cellInnerDiv для tweet_id={tweet_id}")
+                log_error(f"[{'RETWEET' if is_priority else 'LIKE'}] Не найден cellInnerDiv для tweet_id={tweet_id}")
                 return
 
             a_el = await cell.query_selector(f'a[href*="/status/{tweet_id}"]')
@@ -36,38 +37,44 @@ def _create_handler(config: dict):
 
             time_el = await cell.query_selector("time[datetime]")
             if time_el is None:
-                log_error(f"[LIKE] Не найден <time> для tweet_id={tweet_id}")
+                log_error(f"[{'RETWEET' if is_priority else 'LIKE'}] Не найден <time> для tweet_id={tweet_id}")
                 return
 
             datetime_str = await time_el.get_attribute("datetime")
             dt = datetime.fromisoformat(datetime_str.replace("Z", "+00:00"))
             post_created_at_ms = int(dt.timestamp() * 1000)
 
-            log_info(f"[LIKE] tweet_id={tweet_id} | url={post_url} | created_at={datetime_str}")
+            action = "RETWEET" if is_priority else "LIKE"
+            log_info(f"[{action}] tweet_id={tweet_id} | url={post_url} | created_at={datetime_str}")
 
-            await add_post(server_url, api_key, post_url, post_created_at_ms)
+            await add_post(server_url, api_key, post_url, post_created_at_ms, is_priority)
 
         except Exception:
-            log_exception("[LIKE] _on_request")
+            action = "RETWEET" if is_priority else "LIKE"
+            log_exception(f"[{action}] _on_request")
 
     return _on_request
 
 
 async def attach_to_browser(browser: Browser, config: dict) -> None:
     """
-    Навешивает перехватчик FavoriteTweet на все уже открытые страницы
-    и на все страницы, которые откроются в будущем.
+    Навешивает перехватчики FavoriteTweet и CreateRetweet
+    на все уже открытые страницы и на все страницы, которые откроются в будущем.
     """
-    handler = _create_handler(config)
+    like_handler = _create_handler(config, FAVORITE_TWEET_URL, is_priority=False)
+    retweet_handler = _create_handler(config, CREATE_RETWEET_URL, is_priority=True)
 
-    def _on_new_page(page) -> None:
-        page.on("request", handler)
+    def _attach_to_page(page) -> None:
+        page.on("request", like_handler)
+        page.on("request", retweet_handler)
 
+    # Фильтрация по URL происходит внутри каждого handler'а,
+    # поэтому оба вешаем на каждую страницу
     for context in browser.contexts:
         for page in context.pages:
-            page.on("request", handler)
+            _attach_to_page(page)
 
-        context.on("page", _on_new_page)
+        context.on("page", _attach_to_page)
 
     total_pages = sum(len(ctx.pages) for ctx in browser.contexts)
-    log_info(f"Перехватчик установлен на {total_pages} страниц(ах) в {len(browser.contexts)} контекст(ах)")
+    log_info(f"Перехватчики (like + retweet) установлены на {total_pages} страниц(ах) в {len(browser.contexts)} контекст(ах)")

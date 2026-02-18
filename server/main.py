@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -9,14 +10,28 @@ from fastapi.middleware.cors import CORSMiddleware
 sys.path.insert(0, str(Path(__file__).parent))
 
 from config import load_config
-from database.db import init_db
+from database.db import init_db, cleanup_old_posts
 from routes.posts import router as posts_router
+
+
+async def _cleanup_loop() -> None:
+    while True:
+        await asyncio.sleep(3600)  # раз в час
+        deleted = await cleanup_old_posts()
+        if deleted > 0:
+            print(f"[Cleanup] Удалено {deleted} устаревших записей (>36ч)")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    cleanup_task = asyncio.create_task(_cleanup_loop())
     yield
+    cleanup_task.cancel()
+    try:
+        await cleanup_task
+    except asyncio.CancelledError:
+        pass
 
 
 app = FastAPI(

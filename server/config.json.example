@@ -1,4 +1,9 @@
 {
-    "port": 8000,
-    "api_key": "замените-на-свой-секретный-ключ"
+    "port": 8010,
+    "api_key": "замените-на-свой-секретный-ключ",
+    "telegram_bot_token": "ваш-токен-от-botfather",
+    "telegram_password": "пароль-для-доступа-к-боту",
+    "max_password_attempts": 3,
+    "report_time": "20:00",
+    "timezone": "Europe/Kiev"
 }
