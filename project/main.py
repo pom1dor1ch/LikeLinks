@@ -32,7 +32,7 @@ async def run_with_profile(profile_name: str, config: dict) -> None:
         browser = bm.browser
         log_info(f"Браузер готов. Contexts: {len(browser.contexts)}")
 
-        await attach_to_browser(browser)
+        await attach_to_browser(browser, config)
         log_info("Ожидание лайков... (Enter для остановки, Ctrl+C для выхода)")
 
         # Ждём до прерывания — input() в executor чтобы не блокировать event loop
