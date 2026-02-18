@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Callable, Awaitable, Optional
 
 from playwright.async_api import Request, Browser
 
@@ -9,7 +10,12 @@ FAVORITE_TWEET_URL = "https://x.com/i/api/graphql/lI07N6Otwv1PhnEgXILM7A/Favorit
 CREATE_RETWEET_URL = "https://x.com/i/api/graphql/LFho5rIi4xcKO90p9jwG7A/CreateRetweet"
 
 
-def _create_handler(config: dict, target_url: str, is_priority: bool):
+def _create_handler(
+    config: dict,
+    target_url: str,
+    is_priority: bool,
+    on_post_added: Optional[Callable[[str, bool], Awaitable[None]]] = None,
+):
     server_url = config["server_url"]
     api_key = config["server_api_key"]
 
@@ -47,7 +53,9 @@ def _create_handler(config: dict, target_url: str, is_priority: bool):
             action = "RETWEET" if is_priority else "LIKE"
             log_info(f"[{action}] tweet_id={tweet_id} | url={post_url} | created_at={datetime_str}")
 
-            await add_post(server_url, api_key, post_url, post_created_at_ms, is_priority)
+            result = await add_post(server_url, api_key, post_url, post_created_at_ms, is_priority)
+            if result and on_post_added:
+                await on_post_added(result, is_priority)
 
         except Exception:
             action = "RETWEET" if is_priority else "LIKE"
@@ -56,13 +64,17 @@ def _create_handler(config: dict, target_url: str, is_priority: bool):
     return _on_request
 
 
-async def attach_to_browser(browser: Browser, config: dict) -> None:
+async def attach_to_browser(
+    browser: Browser,
+    config: dict,
+    on_post_added: Optional[Callable[[str, bool], Awaitable[None]]] = None,
+) -> None:
     """
     Навешивает перехватчики FavoriteTweet и CreateRetweet
     на все уже открытые страницы и на все страницы, которые откроются в будущем.
     """
-    like_handler = _create_handler(config, FAVORITE_TWEET_URL, is_priority=False)
-    retweet_handler = _create_handler(config, CREATE_RETWEET_URL, is_priority=True)
+    like_handler = _create_handler(config, FAVORITE_TWEET_URL, is_priority=False, on_post_added=on_post_added)
+    retweet_handler = _create_handler(config, CREATE_RETWEET_URL, is_priority=True, on_post_added=on_post_added)
 
     def _attach_to_page(page) -> None:
         page.on("request", like_handler)

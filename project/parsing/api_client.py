@@ -1,5 +1,5 @@
 import httpx
-from utils.logger import log_info, log_warning, log_error
+from utils.logger import log_info, log_warning, log_error, log_exception
 
 
 async def add_post(
@@ -8,13 +8,14 @@ async def add_post(
     post_url: str,
     post_created_at: int,
     is_priority: bool = False,
-) -> bool:
+) -> str | None:
     """
     Отправляет запрос на добавление поста в базу данных сервера.
 
     Returns:
-        True  — запись создана или повышена до приоритетной
-        False — дубликат или ошибка
+        "created" — новая запись создана
+        "updated" — существующая запись повышена до приоритетной
+        None      — дубликат или ошибка
     """
     try:
         async with httpx.AsyncClient() as client:
@@ -31,17 +32,17 @@ async def add_post(
 
         if response.status_code == 201:
             log_info(f"[API] Добавлен: {post_url}")
-            return True
+            return "created"
         elif response.status_code == 200:
             log_info(f"[API] Повышен до приоритетного: {post_url}")
-            return True
+            return "updated"
         elif response.status_code == 409:
             log_warning(f"[API] Уже в базе: {post_url}")
-            return False
+            return None
         else:
             log_error(f"[API] Ошибка {response.status_code}: {response.text}")
-            return False
+            return None
 
-    except Exception as e:
-        log_error(f"[API] Не удалось отправить пост: {e}")
-        return False
+    except Exception:
+        log_exception("[API] add_post")
+        return None
