@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytz
 from aiogram import Bot, Dispatcher, F
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.types import (
     Message,
@@ -17,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from config import load_config
 from database.db import (
+    init_db,
     get_stats,
     is_authorized,
     add_subscriber,
@@ -102,7 +104,10 @@ async def on_stats(callback: CallbackQuery) -> None:
         return
 
     text, keyboard = await _main_menu(chat_id)
-    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=keyboard)
+    try:
+        await callback.message.edit_text(text, parse_mode="HTML", reply_markup=keyboard)
+    except TelegramBadRequest:
+        pass  # сообщение не изменилось — ничего не делаем
     await callback.answer()
 
 
@@ -142,6 +147,8 @@ async def send_daily_report(bot: Bot) -> None:
 # ─── Entry point ────────────────────────────────────────────────────────────
 
 async def main() -> None:
+    await init_db()
+
     config = load_config()
     password = config["telegram_password"]
     max_attempts = int(config.get("max_password_attempts", 3))
@@ -167,6 +174,7 @@ async def main() -> None:
     scheduler.add_job(send_daily_report, trigger="cron", hour=hour, minute=minute, args=[bot])
     scheduler.start()
 
+    print(f"[Bot] Бот запущен. Отчёт в {report_time} ({config.get('timezone', 'Europe/Kiev')})")
     await dp.start_polling(bot)
 
 
