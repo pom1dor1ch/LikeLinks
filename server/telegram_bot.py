@@ -1,5 +1,6 @@
 import asyncio
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytz
@@ -20,6 +21,7 @@ from config import load_config
 from database.db import (
     init_db,
     get_stats,
+    get_posts_sorted,
     is_authorized,
     add_subscriber,
     get_reports_enabled,
@@ -51,6 +53,7 @@ async def _main_menu(chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
             text="🔕 Отписаться от отчётов" if reports_on else "📋 Получать отчёты",
             callback_data="toggle_reports",
         )],
+        [InlineKeyboardButton(text="🔗 Список ссылок", callback_data="links")],
     ])
     return _format_stats(stats), keyboard
 
@@ -125,6 +128,39 @@ async def on_toggle_reports(callback: CallbackQuery) -> None:
     )
 
 
+# ─── Links list ─────────────────────────────────────────────────────────────
+
+async def on_links(callback: CallbackQuery, tz: pytz.BaseTzInfo) -> None:
+    chat_id = callback.message.chat.id
+    if not await is_authorized(chat_id):
+        await callback.answer("Нет доступа.")
+        return
+
+    posts = await get_posts_sorted(limit=50)
+    await callback.answer()
+
+    if not posts:
+        await callback.message.answer("📭 База ссылок пуста.")
+        return
+
+    lines = [f"🔗 <b>Ссылки</b> — {len(posts)} шт. (новые первыми)\n"]
+    for p in posts:
+        dt = datetime.fromtimestamp(p["post_created_at"] / 1000, tz=tz)
+        time_str = dt.strftime("%d.%m  %H:%M")
+        star = "⭐ " if p["is_priority"] else ""
+        lines.append(f"{star}{p['post_url']}  <i>({time_str})</i>")
+
+    # Telegram limit is 4096 chars; split into chunks if needed
+    text = "\n".join(lines)
+    chunk_size = 4000
+    for i in range(0, len(text), chunk_size):
+        await callback.message.answer(
+            text[i : i + chunk_size],
+            parse_mode="HTML",
+            disable_web_page_preview=True,
+        )
+
+
 # ─── Daily report ───────────────────────────────────────────────────────────
 
 async def send_daily_report(bot: Bot) -> None:
@@ -164,10 +200,14 @@ async def main() -> None:
     async def _text(msg: Message) -> None:
         await on_text(msg, password, max_attempts)
 
+    async def _links(cb: CallbackQuery) -> None:
+        await on_links(cb, tz)
+
     dp.message.register(_start, Command("start"))
     dp.message.register(_text, F.text, ~F.text.startswith("/"))
     dp.callback_query.register(on_stats, F.data == "stats")
     dp.callback_query.register(on_toggle_reports, F.data == "toggle_reports")
+    dp.callback_query.register(_links, F.data == "links")
 
     hour, minute = map(int, report_time.split(":"))
     scheduler = AsyncIOScheduler(timezone=tz)

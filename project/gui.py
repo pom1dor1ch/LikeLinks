@@ -170,14 +170,15 @@ class MainWindow(QWidget):
 
             log_info(f"Профиль найден: {profile.name} (id={profile.user_id})")
 
-            async def on_post_result(status: str, is_priority: bool) -> None:
+            async def on_post_result(
+                status: str, post_url: str, created_at_ms: int, is_priority: bool
+            ) -> None:
                 nonlocal links, prio
                 if status == "created":
                     links += 1
                     if is_priority:
                         prio += 1
                 elif status == "updated":
-                    # уже посчитан как ссылка (лайк), только повышен приоритет
                     prio += 1
                 self.val_links.setText(str(links))
                 self.val_prio.setText(str(prio))

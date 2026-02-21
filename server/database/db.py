@@ -131,6 +131,18 @@ async def create_post(
             return dict(row), "duplicate"
 
 
+async def get_posts_sorted(limit: int = 50) -> list[dict]:
+    """Возвращает посты, отсортированные по времени создания (новые первыми)."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        rows = await (await db.execute(
+            "SELECT post_url, post_created_at, is_priority FROM posts "
+            "ORDER BY post_created_at DESC LIMIT ?",
+            (limit,),
+        )).fetchall()
+        return [dict(row) for row in rows]
+
+
 async def get_all_posts() -> list[dict]:
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
