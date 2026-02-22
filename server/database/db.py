@@ -179,3 +179,11 @@ async def cleanup_old_posts() -> int:
         )
         await db.commit()
         return cursor.rowcount
+
+
+async def clear_posts() -> int:
+    """Удаляет все записи из таблицы posts. Возвращает количество удалённых."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute("DELETE FROM posts")
+        await db.commit()
+        return cursor.rowcount

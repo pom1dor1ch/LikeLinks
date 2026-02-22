@@ -27,10 +27,14 @@ from database.db import (
     get_reports_enabled,
     toggle_reports,
     get_report_subscribers,
+    clear_posts,
 )
 
 # chat_id → количество использованных попыток
 _pending_auth: dict[int, int] = {}
+
+# chat_id → ожидает ввода слова подтверждения очистки базы
+_pending_clear: set[int] = set()
 
 
 # ─── UI helpers ─────────────────────────────────────────────────────────────
@@ -54,6 +58,7 @@ async def _main_menu(chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
             callback_data="toggle_reports",
         )],
         [InlineKeyboardButton(text="🔗 Список ссылок", callback_data="links")],
+        [InlineKeyboardButton(text="🗑 Очистить базу", callback_data="clear_confirm")],
     ])
     return _format_stats(stats), keyboard
 
@@ -78,6 +83,23 @@ async def cmd_start(message: Message, password: str, max_attempts: int) -> None:
 
 async def on_text(message: Message, password: str, max_attempts: int) -> None:
     chat_id = message.chat.id
+
+    if chat_id in _pending_clear:
+        if message.text == "Подтвердить":
+            _pending_clear.discard(chat_id)
+            deleted = await clear_posts()
+            text, keyboard = await _main_menu(chat_id)
+            await message.answer(
+                f"✅ База очищена. Удалено записей: <b>{deleted}</b>",
+                parse_mode="HTML",
+            )
+            await message.answer(text, parse_mode="HTML", reply_markup=keyboard)
+        else:
+            await message.answer(
+                "Введите именно слово <b>Подтвердить</b> или нажмите ← Назад.",
+                parse_mode="HTML",
+            )
+        return
 
     if chat_id not in _pending_auth:
         return
@@ -126,6 +148,39 @@ async def on_toggle_reports(callback: CallbackQuery) -> None:
     await callback.answer(
         "✅ Вы подписались на отчёты" if new_state else "🔕 Вы отписались от отчётов"
     )
+
+
+# ─── Clear database ─────────────────────────────────────────────────────────
+
+async def on_clear_confirm(callback: CallbackQuery) -> None:
+    chat_id = callback.message.chat.id
+    if not await is_authorized(chat_id):
+        await callback.answer("Нет доступа.")
+        return
+
+    _pending_clear.add(chat_id)
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="← Назад", callback_data="main_menu")],
+    ])
+    await callback.message.edit_text(
+        "⚠️ <b>Вы собираетесь удалить все ссылки из базы.</b>\n\n"
+        "Напишите слово <b>Подтвердить</b> для подтверждения.",
+        parse_mode="HTML",
+        reply_markup=keyboard,
+    )
+    await callback.answer()
+
+
+async def on_main_menu(callback: CallbackQuery) -> None:
+    chat_id = callback.message.chat.id
+    if not await is_authorized(chat_id):
+        await callback.answer("Нет доступа.")
+        return
+
+    _pending_clear.discard(chat_id)
+    text, keyboard = await _main_menu(chat_id)
+    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=keyboard)
+    await callback.answer()
 
 
 # ─── Links list ─────────────────────────────────────────────────────────────
@@ -208,6 +263,8 @@ async def main() -> None:
     dp.callback_query.register(on_stats, F.data == "stats")
     dp.callback_query.register(on_toggle_reports, F.data == "toggle_reports")
     dp.callback_query.register(_links, F.data == "links")
+    dp.callback_query.register(on_clear_confirm, F.data == "clear_confirm")
+    dp.callback_query.register(on_main_menu, F.data == "main_menu")
 
     hour, minute = map(int, report_time.split(":"))
     scheduler = AsyncIOScheduler(timezone=tz)
