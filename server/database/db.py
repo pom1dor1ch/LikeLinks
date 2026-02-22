@@ -132,12 +132,12 @@ async def create_post(
 
 
 async def get_posts_sorted(limit: int = 50) -> list[dict]:
-    """Возвращает посты, отсортированные по времени создания (новые первыми)."""
+    """Возвращает посты, отсортированные по приоритету, затем по времени создания (новые первыми)."""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         rows = await (await db.execute(
             "SELECT post_url, post_created_at, is_priority FROM posts "
-            "ORDER BY post_created_at DESC LIMIT ?",
+            "ORDER BY is_priority DESC, post_created_at DESC LIMIT ?",
             (limit,),
         )).fetchall()
         return [dict(row) for row in rows]

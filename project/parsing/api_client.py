@@ -27,7 +27,7 @@ async def add_post(
                     "is_priority": is_priority,
                 },
                 headers={"X-API-Key": api_key},
-                timeout=10,
+                timeout=30,
             )
 
         if response.status_code == 201:

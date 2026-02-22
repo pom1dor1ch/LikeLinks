@@ -1,9 +1,12 @@
 import asyncio
+from datetime import datetime
 
 from qasync import asyncSlot
 from PySide6.QtWidgets import (
+    QApplication,
     QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLineEdit, QLabel, QFrame,
+    QDialog, QListWidget, QListWidgetItem, QAbstractItemView,
 )
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
@@ -14,11 +17,67 @@ from parsing.like_interceptor import attach_to_browser
 from utils.logger import log_info, log_error, log_exception
 
 
+# ─── Links dialog ─────────────────────────────────────────────────────────────
+
+class LinksDialog(QDialog):
+    """Shows collected links sorted by post creation time (newest first)."""
+
+    def __init__(self, posts: list[tuple[str, int, bool]], parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Ссылки ({len(posts)})")
+        self.resize(620, 420)
+
+        layout = QVBoxLayout()
+        layout.setSpacing(8)
+        layout.setContentsMargins(12, 12, 12, 12)
+
+        self.list_widget = QListWidget()
+        self.list_widget.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.list_widget.setFont(QFont("Courier New", 9))
+
+        for url, created_at_ms, is_priority in sorted(posts, key=lambda x: -x[1]):
+            dt = datetime.fromtimestamp(created_at_ms / 1000)
+            time_str = dt.strftime("%d.%m  %H:%M")
+            prefix = "★  " if is_priority else "      "
+            self.list_widget.addItem(QListWidgetItem(f"{prefix}{url}    ({time_str})"))
+
+        layout.addWidget(self.list_widget)
+
+        btn_row = QHBoxLayout()
+        lbl_hint = QLabel("Двойной клик — скопировать ссылку")
+        lbl_hint.setStyleSheet("color: #888; font-size: 11px;")
+        self.copy_all_btn = QPushButton("Копировать все")
+        self.copy_all_btn.setFixedWidth(130)
+        btn_row.addWidget(lbl_hint)
+        btn_row.addStretch()
+        btn_row.addWidget(self.copy_all_btn)
+        layout.addLayout(btn_row)
+
+        self.setLayout(layout)
+
+        self.list_widget.itemDoubleClicked.connect(self._copy_item)
+        self.copy_all_btn.clicked.connect(self._copy_all)
+
+    def _copy_item(self, item: QListWidgetItem):
+        url = item.text().split("    ")[0].strip().lstrip("★").strip()
+        QApplication.clipboard().setText(url)
+
+    def _copy_all(self):
+        lines = [
+            self.list_widget.item(i).text().split("    ")[0].strip().lstrip("★").strip()
+            for i in range(self.list_widget.count())
+        ]
+        QApplication.clipboard().setText("\n".join(lines))
+
+
+# ─── Main window ──────────────────────────────────────────────────────────────
+
 class MainWindow(QWidget):
     def __init__(self, config: dict):
         super().__init__()
         self._config = config
         self.worker_task = None
+        self._posts: list[tuple[str, int, bool]] = []  # (url, created_at_ms, is_priority)
 
         self.setWindowTitle("LikeLinks")
         self.setMinimumWidth(340)
@@ -86,13 +145,16 @@ class MainWindow(QWidget):
         prio_row.addWidget(self.val_prio)
         stats_layout.addLayout(prio_row)
 
-        # Stop button
-        stop_row = QHBoxLayout()
-        stop_row.addStretch()
+        # Buttons row: [Ссылки] ··· [Стоп]
+        btn_row = QHBoxLayout()
+        self.links_button = QPushButton("Ссылки")
+        self.links_button.setFixedSize(88, 30)
         self.stop_button = QPushButton("Стоп")
         self.stop_button.setFixedSize(88, 30)
-        stop_row.addWidget(self.stop_button)
-        stats_layout.addLayout(stop_row)
+        btn_row.addWidget(self.links_button)
+        btn_row.addStretch()
+        btn_row.addWidget(self.stop_button)
+        stats_layout.addLayout(btn_row)
 
         self.stats_widget.setLayout(stats_layout)
         root.addWidget(self.stats_widget)
@@ -101,6 +163,7 @@ class MainWindow(QWidget):
 
         self.start_button.clicked.connect(self.on_start_clicked)
         self.stop_button.clicked.connect(self.on_stop_clicked)
+        self.links_button.clicked.connect(self.on_links_clicked)
 
     # ─── Helpers ──────────────────────────────────────────────────────
 
@@ -132,6 +195,7 @@ class MainWindow(QWidget):
 
         await self._cancel_worker()
         self._reset_counts()
+        self._posts.clear()
         self._show_stats(True)
 
         self.worker_task = asyncio.create_task(self.background_worker(profile_name))
@@ -142,7 +206,11 @@ class MainWindow(QWidget):
             asyncio.create_task(self._silent_cancel(self.worker_task))
         self.worker_task = None
         self._reset_counts()
+        self._posts.clear()
         self._show_stats(False)
+
+    def on_links_clicked(self):
+        LinksDialog(self._posts, parent=self).exec()
 
     @staticmethod
     async def _silent_cancel(task):
@@ -178,8 +246,13 @@ class MainWindow(QWidget):
                     links += 1
                     if is_priority:
                         prio += 1
+                    self._posts.append((post_url, created_at_ms, is_priority))
                 elif status == "updated":
                     prio += 1
+                    for i, (url, ts, _) in enumerate(self._posts):
+                        if url == post_url:
+                            self._posts[i] = (url, ts, True)
+                            break
                 self.val_links.setText(str(links))
                 self.val_prio.setText(str(prio))
 

@@ -143,7 +143,7 @@ async def on_links(callback: CallbackQuery, tz: pytz.BaseTzInfo) -> None:
         await callback.message.answer("📭 База ссылок пуста.")
         return
 
-    lines = [f"🔗 <b>Ссылки</b> — {len(posts)} шт. (новые первыми)\n"]
+    lines = [f"🔗 <b>Ссылки</b> — {len(posts)} шт. (⭐ приоритет, затем новые)\n"]
     for p in posts:
         dt = datetime.fromtimestamp(p["post_created_at"] / 1000, tz=tz)
         time_str = dt.strftime("%d.%m  %H:%M")
