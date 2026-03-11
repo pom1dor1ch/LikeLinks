@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyc
+*.pyo
+
+# Virtual Environment
+venv/
+.venv/
+env/
+
+# Logs
+*.log
+logs/
+
+# Config (sensitive - use *.example as template)
+config.json
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Telegram Sessions
+*.session
+*.session-journal
+
+# Build artifacts
+dist/
+*.exe
+*.spec
+
+# IDE
+.vscode/
+.idea/
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+nul

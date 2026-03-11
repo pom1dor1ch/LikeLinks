@@ -1,6 +1,7 @@
 import asyncio
 import sys
 from datetime import datetime
+from urllib.parse import urlparse
 from pathlib import Path
 
 import pytz
@@ -185,35 +186,103 @@ async def on_main_menu(callback: CallbackQuery) -> None:
 
 # ─── Links list ─────────────────────────────────────────────────────────────
 
+LINKS_PAGE_SIZE = 30
+
+
+async def _build_links_page(
+    page: int, tz: pytz.BaseTzInfo
+) -> tuple[str, InlineKeyboardMarkup]:
+    posts = await get_posts_sorted(limit=500)
+    total = len(posts)
+
+    if not posts:
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="← Главное меню", callback_data="main_menu")],
+        ])
+        return "📭 База ссылок пуста.", keyboard
+
+    total_pages = (total + LINKS_PAGE_SIZE - 1) // LINKS_PAGE_SIZE
+    page = max(0, min(page, total_pages - 1))
+
+    start = page * LINKS_PAGE_SIZE
+    end = min(start + LINKS_PAGE_SIZE, total)
+
+    lines = [f"🔗 <b>Ссылки</b> — стр. {page + 1}/{total_pages}, всего {total} шт.\n"]
+    for p in posts[start:end]:
+        dt = datetime.fromtimestamp(p["post_created_at"] / 1000, tz=tz)
+        time_str = dt.strftime("%d.%m  %H:%M")
+        star = "⭐ " if p["is_priority"] else ""
+        url = p["post_url"]
+        parsed = urlparse(url)
+        short = parsed.path.lstrip("/")
+        if parsed.query:
+            short += "?" + parsed.query
+        # Экранируем спецсимволы HTML в пути URL
+        short = short.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        lines.append(f"{star}<a href=\"{url}\">{short}</a>  <i>({time_str})</i>")
+
+    text = "\n".join(lines)
+
+    nav_buttons = []
+    if page > 0:
+        nav_buttons.append(
+            InlineKeyboardButton(text="◀️ Пред.", callback_data=f"links_page_{page - 1}")
+        )
+    if page < total_pages - 1:
+        nav_buttons.append(
+            InlineKeyboardButton(text="След. ▶️", callback_data=f"links_page_{page + 1}")
+        )
+
+    rows = []
+    if nav_buttons:
+        rows.append(nav_buttons)
+    rows.append([InlineKeyboardButton(text="← Главное меню", callback_data="main_menu")])
+
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 async def on_links(callback: CallbackQuery, tz: pytz.BaseTzInfo) -> None:
     chat_id = callback.message.chat.id
     if not await is_authorized(chat_id):
         await callback.answer("Нет доступа.")
         return
 
-    posts = await get_posts_sorted(limit=50)
+    text, keyboard = await _build_links_page(0, tz)
     await callback.answer()
-
-    if not posts:
-        await callback.message.answer("📭 База ссылок пуста.")
-        return
-
-    lines = [f"🔗 <b>Ссылки</b> — {len(posts)} шт. (⭐ приоритет, затем новые)\n"]
-    for p in posts:
-        dt = datetime.fromtimestamp(p["post_created_at"] / 1000, tz=tz)
-        time_str = dt.strftime("%d.%m  %H:%M")
-        star = "⭐ " if p["is_priority"] else ""
-        lines.append(f"{star}{p['post_url']}  <i>({time_str})</i>")
-
-    # Telegram limit is 4096 chars; split into chunks if needed
-    text = "\n".join(lines)
-    chunk_size = 4000
-    for i in range(0, len(text), chunk_size):
-        await callback.message.answer(
-            text[i : i + chunk_size],
+    try:
+        await callback.message.edit_text(
+            text,
             parse_mode="HTML",
             disable_web_page_preview=True,
+            reply_markup=keyboard,
         )
+    except TelegramBadRequest:
+        await callback.message.answer(
+            text,
+            parse_mode="HTML",
+            disable_web_page_preview=True,
+            reply_markup=keyboard,
+        )
+
+
+async def on_links_page(callback: CallbackQuery, tz: pytz.BaseTzInfo) -> None:
+    chat_id = callback.message.chat.id
+    if not await is_authorized(chat_id):
+        await callback.answer("Нет доступа.")
+        return
+
+    page = int(callback.data.split("_")[-1])
+    text, keyboard = await _build_links_page(page, tz)
+    await callback.answer()
+    try:
+        await callback.message.edit_text(
+            text,
+            parse_mode="HTML",
+            disable_web_page_preview=True,
+            reply_markup=keyboard,
+        )
+    except TelegramBadRequest:
+        pass
 
 
 # ─── Daily report ───────────────────────────────────────────────────────────
@@ -258,11 +327,15 @@ async def main() -> None:
     async def _links(cb: CallbackQuery) -> None:
         await on_links(cb, tz)
 
+    async def _links_page(cb: CallbackQuery) -> None:
+        await on_links_page(cb, tz)
+
     dp.message.register(_start, Command("start"))
     dp.message.register(_text, F.text, ~F.text.startswith("/"))
     dp.callback_query.register(on_stats, F.data == "stats")
     dp.callback_query.register(on_toggle_reports, F.data == "toggle_reports")
     dp.callback_query.register(_links, F.data == "links")
+    dp.callback_query.register(_links_page, F.data.startswith("links_page_"))
     dp.callback_query.register(on_clear_confirm, F.data == "clear_confirm")
     dp.callback_query.register(on_main_menu, F.data == "main_menu")
 
