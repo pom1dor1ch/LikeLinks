@@ -1,9 +1,0 @@
-{
-    "port": 8010,
-    "api_key": "REPdbukuTBgYj5epy5AR5CXzPJHqVvq0tG13OAyBRQSp24lnouectgffSIa5nsnM",
-    "telegram_bot_token": "8282671644:AAFPKU6Gs-NNFfDtTnUTGYK373ldjq53jWM",
-    "telegram_password": "REPdbukuTBgYj5epy5",
-    "max_password_attempts": 3,
-    "report_time": "20:00",
-    "timezone": "Europe/Kiev"
-}
